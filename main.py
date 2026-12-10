@@ -17,6 +17,22 @@ def move_towards(n, target, maxdelta):
     return n - maxdelta
 
 
+class Particle:
+    def __init__(self, pos, velocity, radius, gravity) -> None:
+        self.pos = v2(pos)
+        self.vel = v2(velocity)
+        self.rad = float(radius)
+        self.grav = v2(gravity)
+
+    def step(self, delta):
+        self.pos += self.vel * delta
+        self.vel += self.grav * delta
+
+    def accel(self, a_, delta):
+        a = v2(a_)
+        self.vel += a * delta
+
+
 class Game:
     def __init__(self) -> None:
         self.res = v2(1000, 700)
@@ -27,7 +43,7 @@ class Game:
         self.dis = pg.display.set_mode(self.res.uw)
         self.pd = PygameDrawTool(self.dis)
         self.delta = 1/self.fps
-        self.bigfont = pg.font.Font("JetBrainsMonoNL-Regular.ttf", 200)
+        self.bigfont = pg.font.Font("ChooseKazino/JetBrainsMonoNL-Regular.ttf", 200)
 
         self.result = 2
         self.max = 4
@@ -41,7 +57,15 @@ class Game:
         self.particles = []
         self.parttimer = 0
         self.parttimermax = 1
-        self.partmult = 6
+        self.partmult = 3
+        self.partinitvel = v2(-20, 160)
+        self.partgrav = v2(-10, 40)
+        self.drag = 0.995
+
+        self.oldparts = []
+        self.oldptimer = 0
+        self.oldptimermax = 1
+        self.oldpmult = 3
 
         self.fakefpstimer = 5
         self.fakefpstimermax = 5
@@ -64,11 +88,19 @@ class Game:
         while True:
             self.dis.fill((0, 0, 0))
             self.tick += 1
+            mpos = v2(pg.mouse.get_pos())
             self.parttimer -= 1
             if self.parttimer <= 0:
                 self.parttimer = self.parttimermax
                 for i in range(self.partmult):
-                    self.particles.append(v3(rand(0, int(self.res.x) + 200), -10, rand(1, 2)))
+                    self.particles.append(Particle(
+                        v2(rand(0, int(self.res.x) + 200), -10), self.partinitvel+v2(rand(-20,20),rand(-20,20)), rand(1, 2), self.partgrav+v2(rand(-20,-20),rand(-20,20))
+                    ))
+            self.oldptimer -= 1
+            if self.oldptimer <= 0:
+                self.oldptimer = self.oldptimermax
+                for i in range(self.oldpmult):
+                    self.oldparts.append(v3(rand(0, int(self.res.x) + 200), -10, rand(1, 2)))
 
             for e in pg.event.get():
                 if e.type == pg.QUIT:
@@ -96,6 +128,17 @@ class Game:
                                 self.result = (2 + self.randoffs) % self.max
 
                         self.randoffs = rand(0, self.max - 1)
+
+                        # Push particles            
+                        for i, part in enumerate(self.particles):
+                            cursorpull = v2()
+                            curdist = (mpos - part.pos).len
+                            curstrength = 200
+                            curmod = 0.3
+                            if curdist <= curstrength:
+                                cursorpull = (part.pos - mpos).normalized * (curstrength - curdist) * curmod
+
+                            part.accel(cursorpull, 1)
                     elif e.button == 3:
                         self.max = 5
 
@@ -121,15 +164,44 @@ class Game:
 
                         self.randoffs = rand(0, self.max - 1)
 
+                        # Pull particles            
+                        for i, part in enumerate(self.particles):
+                            cursorpull = v2()
+                            curdist = (mpos - part.pos).len
+                            curstrength = 200
+                            curmod = -1
+                            if curdist <= curstrength:
+                                cursorpull = (part.pos - mpos).normalized * (curstrength - curdist) * curmod
+
+                            part.accel(cursorpull, 1)
+
             torem = []
-            for i in range(len(self.particles)):
-                move = v3(-rand(10, 90) * self.delta, rand(100, 200) * self.delta, 0)
-                move.x += math.sin(self.particles[i].y / self.res.y * 30 + self.tick/150 + self.particles[i].x / self.res.x * 10) / 2 * rand(0, 2)
-                self.particles[i] += move
-                if self.particles[i].y >= self.res.y + self.particles[i].z:
+            for i, part in enumerate(self.particles):
+                cursorpull = v2()
+                curdist = (mpos - part.pos).len
+                curstrength = 200
+                curmod = 0.5
+                if curdist <= curstrength:
+                    cursorpull = (part.pos - mpos).normalized * (curstrength - curdist) * curmod
+
+                part.accel(cursorpull, self.delta)
+                
+                part.step(self.delta)
+                part.vel *= self.drag
+                if part.pos.y >= self.res.y + part.rad or part.pos.x < -part.rad:
                     torem = [i] + torem
             for i in torem:
                 self.particles.pop(i)
+
+            torem = []
+            for i in range(len(self.oldparts)):
+                move = v3(-rand(10, 90) * self.delta, rand(100, 200) * self.delta, 0)
+                move.x += math.sin(self.oldparts[i].y / self.res.y * 30 + self.tick/150 + self.oldparts[i].x / self.res.x * 10) / 2 * rand(0, 2)
+                self.oldparts[i] += move
+                if self.oldparts[i].y >= self.res.y + self.oldparts[i].z:
+                    torem = [i] + torem
+            for i in torem:
+                self.oldparts.pop(i)
 
             for j in [self.num1, self.num2, self.num3]:
                 j.y += j.z * self.delta
@@ -175,9 +247,10 @@ class Game:
 
     def render(self):
         # Render numbers
-        self.render_text(str(int(self.num1.x)), self.bigfont, self.res/2 - v2(self.numspacing, -self.num1.y*200), 255)
-        self.render_text(str(int(self.num2.x)), self.bigfont, self.res/2 + v2(0, self.num2.y*200), 255)
-        self.render_text(str(int(self.num3.x)), self.bigfont, self.res/2 + v2(self.numspacing, self.num3.y*200), 255)
+        rev = 1 if self.max == 4 else -1
+        self.render_text(str(int(self.num1.x)), self.bigfont, self.res/2 - v2(self.numspacing, -self.num1.y*200 * rev), 255 * (1 - abs(self.num1.y)))
+        self.render_text(str(int(self.num2.x)), self.bigfont, self.res/2 + v2(0, self.num2.y*200 * rev), 255 * (1 - abs(self.num2.y)))
+        self.render_text(str(int(self.num3.x)), self.bigfont, self.res/2 + v2(self.numspacing, self.num3.y*200 * rev), 255 * (1 - abs(self.num3.y)))
 
         # Around numbers
         self.border_hue = (self.bord_hue_momentum * self.delta + self.border_hue) % 1
@@ -202,7 +275,11 @@ class Game:
 
         # Particles
         for part in self.particles:
-            self.pd.circle(230, v2(part.x, part.y), part.z)
+            self.pd.circle(230, part.pos, part.rad)
+
+        # Old particles
+        for part in self.oldparts:
+            self.pd.circle(230, v2(part), part.z)
 
 
 if __name__=="__main__":
