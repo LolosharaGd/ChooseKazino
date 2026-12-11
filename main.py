@@ -6,6 +6,10 @@ import colorsys
 
 pg.init()
 
+alph = ["A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z"]
+codes = ["0","1","2","3","4","5","6","7","8","9","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z"]
+codesorig = ["0","1","2","3","4","5","6","7","8","9","A","B","C","D","E","F","G","H","I","J","K","L","M","N","O","P","Q","R","S","T","U","V","W","X","Y","Z"]
+
 
 def hsv2rgb(h,s,v):
     return v3([round(i * 255) for i in colorsys.hsv_to_rgb(h,s,v)])
@@ -37,17 +41,20 @@ class Game:
     def __init__(self) -> None:
         self.res = v2(1000, 700)
         self.tick = 0
-        self.fps = 50
-        self.normalizedfps = 49
+        self.fps = 100
         self.clock = pg.time.Clock()
         self.dis = pg.display.set_mode(self.res.uw)
+        self.alphadis = pg.Surface(self.res.uw).convert_alpha()
+        self.alpha = 80
+        self.alphadis.set_alpha(self.alpha)
         self.pd = PygameDrawTool(self.dis)
         self.delta = 1/self.fps
-        self.bigfont = pg.font.Font("ChooseKazino/JetBrainsMonoNL-Regular.ttf", 200)
+        self.bigfont = pg.font.Font("JetBrainsMonoNL-Regular.ttf", 200)
+        self.mediumfont = pg.font.Font("JetBrainsMonoNL-Regular.ttf", 130)
+        self.smallfont = pg.font.Font("JetBrainsMonoNL-Regular.ttf", 20)
 
         self.result = 2
         self.max = 4
-        self.randoffs = rand(0, self.max - 1)
 
         self.num1 = v3(rand(0, self.max - 1), 0, 0)
         self.num2 = v3(rand(0, self.max - 1), 0, 0)
@@ -72,12 +79,25 @@ class Game:
 
         self.border_hue = 0
         self.bord_hue_momentum = 0
+        self.borderwidth = 5
+        self.maxslidersize = 20
+
+        self.mpress = v3()
+
+        self.inputing = False
+        self.inputtarget = 0
+        self.runninginput = ""
+
+        self.codeshowprogress = 0
+        self.target_csp = 0
 
         self.run()
 
-    def render_text(self, text, font, center_position, color, render_immediately=True):
+    def render_text(self, text, font, center_position, color, render_immediately=True, align="c"):
         the_text = font.render(text, True, v3(color).uw)
         the_text_position = the_text.get_rect(center=v2(center_position).uw)
+        if align == "l":
+            the_text_position = the_text.get_rect(midleft=v2(center_position).uw)
 
         if render_immediately:
             self.dis.blit(the_text, the_text_position)
@@ -86,7 +106,7 @@ class Game:
 
     def run(self):
         while True:
-            self.dis.fill((0, 0, 0))
+            self.dis.blit(self.alphadis, (0, 0))
             self.tick += 1
             mpos = v2(pg.mouse.get_pos())
             self.parttimer -= 1
@@ -108,83 +128,118 @@ class Game:
 
                 if e.type == pg.MOUSEBUTTONDOWN:
                     if e.button == 1:
-                        self.max = 4
+                        self.mpress.x = 1
 
-                        self.bord_hue_momentum = 2
-
-                        self.num1.z = 40 + rand(-1, 1)
-                        self.num2.z = 35 + rand(-1, 1)
-                        self.num3.z = 30 + rand(-1, 1)
-
-                        if e.pos[0] <= self.res.x / 2:
-                            if e.pos[1] <= self.res.y / 2:
-                                self.result = (0 + self.randoffs) % self.max
-                            else:
-                                self.result = (1 + self.randoffs) % self.max
-                        else:
-                            if e.pos[1] <= self.res.y / 2:
-                                self.result = (3 + self.randoffs) % self.max
-                            else:
-                                self.result = (2 + self.randoffs) % self.max
-
-                        self.randoffs = rand(0, self.max - 1)
+                        # Check if pressed number indicator
+                        for i in range(self.max):
+                            mnindpos = v2(self.borderwidth*2) + v2(self.maxslidersize + self.borderwidth, 0)*i
+                            # If hovering over max number indicator
+                            if mnindpos.x < mpos.x < mnindpos.x + self.maxslidersize and mnindpos.y < mpos.y < mnindpos.y + self.maxslidersize:
+                                if self.inputing:
+                                    codes[self.inputtarget] = self.runninginput
+                                    self.inputing = False
+                                else:
+                                    self.inputing = True
+                                    self.inputtarget = i
+                                    self.runninginput = codes[i]
+                                break
 
                         # Push particles            
                         for i, part in enumerate(self.particles):
                             cursorpull = v2()
                             curdist = (mpos - part.pos).len
                             curstrength = 200
-                            curmod = 0.3
+                            curmod = 0.5
                             if curdist <= curstrength:
                                 cursorpull = (part.pos - mpos).normalized * (curstrength - curdist) * curmod
 
                             part.accel(cursorpull, 1)
+                    elif e.button == 2:
+                        self.mpress.y = 1
                     elif e.button == 3:
-                        self.max = 5
+                        self.mpress.z = 1
 
-                        self.bord_hue_momentum = 2
-
-                        self.num1.z = 39 + rand(-2, 2)
-                        self.num2.z = 34 + rand(-2, 2)
-                        self.num3.z = 30 + rand(-2, 2)
-
-                        if (v2(e.pos) - self.res/2).len <= 70:
-                            self.result = (4 + self.randoffs) % self.max
-                        else:
-                            if e.pos[0] <= self.res.x / 2:
-                                if e.pos[1] <= self.res.y / 2:
-                                    self.result = (0 + self.randoffs) % self.max
-                                else:
-                                    self.result = (1 + self.randoffs) % self.max
-                            else:
-                                if e.pos[1] <= self.res.y / 2:
-                                    self.result = (3 + self.randoffs) % self.max
-                                else:
-                                    self.result = (2 + self.randoffs) % self.max
-
-                        self.randoffs = rand(0, self.max - 1)
+                        # Check if pressed number indicator
+                        for i in range(self.max):
+                            mnindpos = v2(self.borderwidth*2) + v2(self.maxslidersize + self.borderwidth, 0)*i
+                            # If hovering over max number indicator
+                            if mnindpos.x < mpos.x < mnindpos.x + self.maxslidersize and mnindpos.y < mpos.y < mnindpos.y + self.maxslidersize:
+                                if self.inputing:
+                                    codes[self.inputtarget] = self.runninginput
+                                    self.inputing = False
+                                codes[i] = codesorig[i]
+                                break
 
                         # Pull particles            
                         for i, part in enumerate(self.particles):
                             cursorpull = v2()
                             curdist = (mpos - part.pos).len
                             curstrength = 200
-                            curmod = -1
+                            curmod = -0.5
                             if curdist <= curstrength:
                                 cursorpull = (part.pos - mpos).normalized * (curstrength - curdist) * curmod
 
                             part.accel(cursorpull, 1)
 
+                elif e.type == pg.MOUSEBUTTONUP:
+                    if e.button == 1:
+                        self.mpress.x = 0
+                    elif e.button == 2:
+                        self.mpress.y = 0
+                    elif e.button == 3:
+                        self.mpress.z = 0
+
+                elif e.type == pg.KEYDOWN:
+                    if self.inputing:
+                        if e.unicode == "\x08" and len(self.runninginput) > 0:
+                            self.runninginput = self.runninginput[:-1]
+                        elif e.unicode == "\x1b" or e.unicode == "\r":
+                            self.inputing = False
+                            codes[self.inputtarget] = self.runninginput
+                        else:
+                            self.runninginput += e.unicode
+                    else:
+                        self.result = rand(0, self.max - 1)
+
+                        if e.unicode == " ":
+                            self.bord_hue_momentum = 1
+                            
+                            self.num1.z = 14
+                            self.num2.z = 12
+                            self.num3.z = 10
+                        elif e.unicode == "q":
+                            self.bord_hue_momentum = 4.4
+                            
+                            self.num1.z = 80 + rand(-2, 2)
+                            self.num2.z = 75 + rand(-2, 2)
+                            self.num3.z = 70 + rand(-2, 2)
+                        else:
+                            self.bord_hue_momentum = 2
+                            
+                            self.num1.z = 40 + rand(-10, 10)/10
+                            self.num2.z = 38 + rand(-10, 10)/10
+                            self.num3.z = 36 + rand(-10, 10)/10
+
+            # Configure maximum
+            if self.mpress.y:
+                if self.num1.z == 0 and self.num2.z == 0 and self.num3.z == 0:
+                    self.max = min(max(1, int((mpos.x - self.borderwidth*2)//(self.maxslidersize+self.borderwidth) + 1)), len(alph) + 9)
+                else:
+                    self.num1.z = 0
+                    self.num2.z = 0
+                    self.num3.z = 0
+                    self.bord_hue_momentum = 0
+
             torem = []
             for i, part in enumerate(self.particles):
-                cursorpull = v2()
-                curdist = (mpos - part.pos).len
-                curstrength = 200
-                curmod = 0.5
-                if curdist <= curstrength:
-                    cursorpull = (part.pos - mpos).normalized * (curstrength - curdist) * curmod
+                # cursorpull = v2()
+                # curdist = (mpos - part.pos).len
+                # curstrength = 200
+                # curmod = 0.5
+                # if curdist <= curstrength:
+                #     cursorpull = (part.pos - mpos).normalized * (curstrength - curdist) * curmod
 
-                part.accel(cursorpull, self.delta)
+                # part.accel(cursorpull, self.delta)
                 
                 part.step(self.delta)
                 part.vel *= self.drag
@@ -203,7 +258,8 @@ class Game:
             for i in torem:
                 self.oldparts.pop(i)
 
-            for j in [self.num1, self.num2, self.num3]:
+            # Scroll numbers
+            for i, j in enumerate([self.num1, self.num2, self.num3]):
                 j.y += j.z * self.delta
 
                 if j.y >= 1:
@@ -211,8 +267,9 @@ class Game:
                     j.x = rand(0, self.max - 1)
 
                     # Check if final
-                    sm = j.z * (j.z - 0.1) / 2
-                    if sm <= 20:
+                    sm = (j.z * (j.z - 0.1)) / 2
+                    # print(f"{i} {sm:.2f}")
+                    if sm <= 15:
                         j.x = self.result
 
                 j.z -= 0.1
@@ -227,6 +284,17 @@ class Game:
             if self.num3.z == 0:
                 self.num3.y *= 0.9
                 #self.num3.y = move_towards(self.num3.y, 0, self.delta)
+            
+            if self.num1.z == self.num2.z == self.num3.z == 0 and\
+               self.num1.x == self.num2.x == self.num3.x and\
+               abs(self.num1.y) <= 0.02 and abs(self.num2.y) <= 0.02 and abs(self.num3.y) <= 0.02 and\
+               codes[self.result] != codesorig[self.result]:
+                self.target_csp = 1
+            else:
+                self.target_csp = 0
+            self.codeshowprogress += (self.target_csp - self.codeshowprogress) * 0.15
+
+            self.border_hue = (self.border_hue + 0.1*self.delta) % 1
 
             # Render
             self.render()
@@ -234,54 +302,112 @@ class Game:
             self.clock.tick(self.fps)
             self.delta = 1/self.fps if self.clock.get_fps() == 0 else 1/self.clock.get_fps()
 
-            self.fakefpstimer -= 1
-            if self.fakefpstimer <= 0:
-                self.fakefpstimer = self.fakefpstimermax
-                if rand(0, 10) < 10:
-                    self.normalizedfps = self.fps - 1 - self.randoffs + rand(0, 9)/10
-                else:
-                    self.normalizedfps = self.clock.get_fps()
-
-            pg.display.set_caption(f"KAZINO URAAA | FPS:{self.normalizedfps:.1f}")
+            pg.display.set_caption(f"KAZINO URAAA | FPS:{self.clock.get_fps():.1f}")
             pg.display.flip()
 
     def render(self):
+        mpos = v2(pg.mouse.get_pos())
+        nmarghor = 70
+        nmargvert = 100
         # Render numbers
-        rev = 1 if self.max == 4 else -1
-        self.render_text(str(int(self.num1.x)), self.bigfont, self.res/2 - v2(self.numspacing, -self.num1.y*200 * rev), 255 * (1 - abs(self.num1.y)))
-        self.render_text(str(int(self.num2.x)), self.bigfont, self.res/2 + v2(0, self.num2.y*200 * rev), 255 * (1 - abs(self.num2.y)))
-        self.render_text(str(int(self.num3.x)), self.bigfont, self.res/2 + v2(self.numspacing, self.num3.y*200 * rev), 255 * (1 - abs(self.num3.y)))
+        numtotext = lambda x: str(int(x)) if x < 10 else alph[x - 10]
+        progtobright = lambda x: 255 * min(1, max(0, 1 - abs(x * 0.7)))
+        randtextoffs = lambda x: v2(rand(-15, 15), rand(-20, 20)) * (x / 100)
+        self.render_text(
+            numtotext(self.num1.x),
+            self.bigfont,
+            self.res/2 - v2(self.numspacing, -self.num1.y*200) + randtextoffs(self.num1.z),
+            progtobright(self.num1.y)
+            )
+        self.render_text(
+            numtotext(self.num2.x),
+            self.bigfont,
+            self.res/2 + v2(0, self.num2.y*200) + randtextoffs(self.num2.z),
+            progtobright(self.num2.y)
+            )
+        self.render_text(
+            numtotext(self.num3.x),
+            self.bigfont,
+            self.res/2 + v2(self.numspacing, self.num3.y*200) + randtextoffs(self.num3.z),
+            progtobright(self.num3.y)
+        )
+
+        # Speed lines on numbers
+        l_ = [self.num1, self.num2, self.num3]
+        start = self.res/2 - v2(self.numspacing, 0)
+        for i in range(3):
+            center = start + v2(self.numspacing * i, 0)
+            if l_[i].y == -1 and l_[i].z > 9:
+                for j in range(8):
+                    randoffs = v2(rand(0, nmarghor*2 + 1) - nmarghor, rand(0, nmargvert*2 + 1) - nmargvert)
+                    self.pd.rect(180, center + randoffs, v2(rand(2,3), nmargvert+rand(-10,10)), 1)
 
         # Around numbers
         self.border_hue = (self.bord_hue_momentum * self.delta + self.border_hue) % 1
         self.bord_hue_momentum = max(0, self.bord_hue_momentum - 0.005)
-        border_color = hsv2rgb(self.border_hue, 1, 0.05 + self.bord_hue_momentum / 20)
-        nmarghor = 70
+        border_color = hsv2rgb(self.border_hue, 1, 0.05 + self.bord_hue_momentum / 9)
 
         self.pd.rect(border_color, v2(), v2(self.res.x/2-self.numspacing-nmarghor, self.res.y))
         self.pd.rect(border_color, v2(self.res.x/2+self.numspacing+nmarghor, 0), self.res)
+
         self.pd.rect(border_color, v2(self.res.x/2-nmarghor, 0), v2(self.res.x/2-self.numspacing+nmarghor, self.res.y), 2)
         self.pd.rect(border_color, v2(self.res.x/2-nmarghor+self.numspacing, 0), v2(self.res.x/2+nmarghor, self.res.y), 2)
 
-        nmargvert = 100
         self.pd.rect(border_color, 0, v2(self.res.x, self.res.y/2-nmargvert))
         self.pd.rect(border_color, v2(0, self.res.y/2+nmargvert), self.res)
 
         # Borders
-        self.pd.rect(255, 0, self.res, 0, 5)
-        self.pd.rect(255, self.res/2 - v2(nmarghor, nmargvert) + v2(-self.numspacing, 0), v2(nmarghor, nmargvert) * 2, 0, 5)
-        self.pd.rect(255, self.res/2 - v2(nmarghor, nmargvert), v2(nmarghor, nmargvert) * 2, 0, 5)
-        self.pd.rect(255, self.res/2 - v2(nmarghor, nmargvert) + v2(self.numspacing, 0), v2(nmarghor, nmargvert) * 2, 0, 5)
+        self.pd.rect(255, self.res/2 - v2(nmarghor, nmargvert) + v2(-self.numspacing, 0), v2(nmarghor, nmargvert) * 2, 0, self.borderwidth)
+        self.pd.rect(255, self.res/2 - v2(nmarghor, nmargvert), v2(nmarghor, nmargvert) * 2, 0, self.borderwidth)
+        self.pd.rect(255, self.res/2 - v2(nmarghor, nmargvert) + v2(self.numspacing, 0), v2(nmarghor, nmargvert) * 2, 0, self.borderwidth)
 
         # Particles
         for part in self.particles:
             self.pd.circle(230, part.pos, part.rad)
+            # self.pd.rect(230, part.pos, part.rad*3, 1)
 
         # Old particles
         for part in self.oldparts:
             self.pd.circle(230, v2(part), part.z)
+            # self.pd.rect(230, v2(part), part.z*3, 1)
+
+        # Max number indicator
+        for i in range(self.max):
+            mnindpos = v2(self.borderwidth*2) + v2(self.maxslidersize + self.borderwidth, 0)*i
+            self.pd.rect((255 if i % 2 == 1 else 230) if i <= 9 else 200, mnindpos, self.maxslidersize)
+
+            # If hovering over max number indicator
+            if mnindpos.x < mpos.x < mnindpos.x + self.maxslidersize and mnindpos.y < mpos.y < mnindpos.y + self.maxslidersize and not self.inputing:
+                self.render_text(codesorig[i], self.smallfont, v2(self.borderwidth*2, self.borderwidth*2 + self.maxslidersize + 10), 255, True, "l")
+                self.render_text(codes[i], self.smallfont, v2(self.borderwidth*2, self.borderwidth*2 + self.maxslidersize + 30), 255, True, "l")
+
+        if self.inputing:
+            self.render_text("Введите новый вариант", self.smallfont, v2(self.borderwidth*2, self.borderwidth*2 + self.maxslidersize + 10), 255, True, "l")
+            self.render_text(self.runninginput, self.smallfont, v2(self.borderwidth*2, self.borderwidth*2 + self.maxslidersize + 30), 255, True, "l")
+
+        # Show code
+        if self.codeshowprogress >= 0.01:
+            self.pd.rect(0, self.res/2, v2(self.res.x, (nmargvert + 3)*2*self.codeshowprogress), 1)
+            self.pd.rect(255, self.res/2, v2(self.res.x, (nmargvert + 3)*2*self.codeshowprogress), 1, self.borderwidth)
+
+            # If moving now
+            if self.num1.z != 0:
+                self.render_text(
+                    codes[self.result],
+                    self.mediumfont,
+                    self.res*v2(1.5,0.5) - v2(self.res.x * self.codeshowprogress, 0),
+                    255
+                )
+            else:
+                self.render_text(
+                    codes[self.result],
+                    self.mediumfont,
+                    self.res*v2(-0.5,0.5) + v2(self.res.x * self.codeshowprogress, 0),
+                    255
+                )
+        
+        self.pd.rect(255, 0, self.res, 0, self.borderwidth)
 
 
-if __name__=="__main__":
-    game = Game()
+game = Game()
     
