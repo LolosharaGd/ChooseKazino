@@ -37,6 +37,30 @@ class Particle:
         self.vel += a * delta
 
 
+class SoundEffect:
+    def __init__(self, files, volume, volume_mult = 1) -> None:
+        self.sfx = []
+        for filename in files:
+            self.sfx.append([
+                pg.mixer.Sound(filename),
+                pg.mixer.Sound(filename),
+                0
+            ])
+
+        self.volume_mult = volume_mult
+        self.set_volume(volume * self.volume_mult)
+
+    def play_random(self):
+        randind = rand(0, len(self.sfx) - 1)
+        self.sfx[randind][self.sfx[randind][2]].play()
+        self.sfx[randind][2] = 1 - self.sfx[randind][2]
+
+    def set_volume(self, value):
+        for sfxset in self.sfx:
+            sfxset[0].set_volume(value * self.volume_mult)
+            sfxset[1].set_volume(value * self.volume_mult)
+
+
 class Game:
     def __init__(self) -> None:
         self.res = v2(1000, 700)
@@ -51,9 +75,11 @@ class Game:
         self.delta = 1/self.fps
         self.bigfont = pg.font.Font("JetBrainsMonoNL-Regular.ttf", 200)
         self.mediumfont = pg.font.Font("JetBrainsMonoNL-Regular.ttf", 130)
+        self.medsmalfont = pg.font.Font("JetBrainsMonoNL-Regular.ttf", 50)
         self.smallfont = pg.font.Font("JetBrainsMonoNL-Regular.ttf", 20)
 
         self.result = 2
+        self.prevresult = self.result
         self.max = 4
 
         self.num1 = v3(rand(0, self.max - 1), 0, 0)
@@ -90,6 +116,17 @@ class Game:
 
         self.codeshowprogress = 0
         self.target_csp = 0
+
+        self.sfx_volume = 0.1
+        self.sfx_tick = SoundEffect([r"Sounds\tick.wav", r"Sounds\tick2.wav", r"Sounds\tick3.wav", r"Sounds\tick4.wav", r"Sounds\tick5.wav"], self.sfx_volume)
+        self.sfx_bighit = SoundEffect([r"Sounds\bighit.wav", r"Sounds\parry-ultrakill.mp3", r"Sounds\Explosion2.wav"], self.sfx_volume, 2)
+        self.sfx_jingle = SoundEffect([r"Sounds\jingle.wav"], self.sfx_volume, 1)
+        self.jingled = False
+
+        self.snow_visual = 0
+        self.snow_buildup = 0
+        self.snowing_speed = 0.00013
+        self.snow_washoff = v3(0.005, 0.03, 0.2)  # Small, medium, big
 
         self.run()
 
@@ -144,16 +181,7 @@ class Game:
                                     self.runninginput = codes[i]
                                 break
 
-                        # Push particles            
-                        for i, part in enumerate(self.particles):
-                            cursorpull = v2()
-                            curdist = (mpos - part.pos).len
-                            curstrength = 200
-                            curmod = 0.5
-                            if curdist <= curstrength:
-                                cursorpull = (part.pos - mpos).normalized * (curstrength - curdist) * curmod
-
-                            part.accel(cursorpull, 1)
+                        self.push_particles(mpos, 200, 0.5)
                     elif e.button == 2:
                         self.mpress.y = 1
                     elif e.button == 3:
@@ -170,16 +198,7 @@ class Game:
                                 codes[i] = codesorig[i]
                                 break
 
-                        # Pull particles            
-                        for i, part in enumerate(self.particles):
-                            cursorpull = v2()
-                            curdist = (mpos - part.pos).len
-                            curstrength = 200
-                            curmod = -0.5
-                            if curdist <= curstrength:
-                                cursorpull = (part.pos - mpos).normalized * (curstrength - curdist) * curmod
-
-                            part.accel(cursorpull, 1)
+                        self.push_particles(mpos, 200, -0.5)
 
                 elif e.type == pg.MOUSEBUTTONUP:
                     if e.button == 1:
@@ -199,6 +218,7 @@ class Game:
                         else:
                             self.runninginput += e.unicode
                     else:
+                        self.prevresult = self.result
                         self.result = rand(0, self.max - 1)
 
                         if e.unicode == " ":
@@ -207,12 +227,21 @@ class Game:
                             self.num1.z = 14
                             self.num2.z = 12
                             self.num3.z = 10
+
+                            self.snow_buildup -= self.snow_washoff.x
                         elif e.unicode == "q":
                             self.bord_hue_momentum = 4.4
                             
                             self.num1.z = 80 + rand(-2, 2)
                             self.num2.z = 75 + rand(-2, 2)
                             self.num3.z = 70 + rand(-2, 2)
+
+                            self.sfx_bighit.play_random()
+                            self.push_particles(self.res/2 - v2(self.numspacing, 0), 250, 2)
+                            self.push_particles(self.res/2, 250, 2)
+                            self.push_particles(self.res/2 + v2(self.numspacing, 0), 250, 2)
+
+                            self.snow_buildup -= self.snow_washoff.z
                         else:
                             self.bord_hue_momentum = 2
                             
@@ -220,31 +249,34 @@ class Game:
                             self.num2.z = 38 + rand(-10, 10)/10
                             self.num3.z = 36 + rand(-10, 10)/10
 
+                            self.snow_buildup -= self.snow_washoff.y
+
             # Configure maximum
             if self.mpress.y:
                 if self.num1.z == 0 and self.num2.z == 0 and self.num3.z == 0:
-                    self.max = min(max(1, int((mpos.x - self.borderwidth*2)//(self.maxslidersize+self.borderwidth) + 1)), len(alph) + 9)
+                    self.max = min(max(1, int((mpos.x - self.borderwidth*2)//(self.maxslidersize+self.borderwidth) + 1)), len(alph) + 10)
                 else:
                     self.num1.z = 0
                     self.num2.z = 0
                     self.num3.z = 0
                     self.bord_hue_momentum = 0
 
+            # Configure volume
+            if self.mpress.x and mpos.y >= self.res.y-self.borderwidth*2-self.maxslidersize:
+                self.sfx_volume = max(0, min(1, (mpos.x - self.borderwidth*2) / (self.res.x - self.borderwidth*4)))
+                self.sfx_tick.set_volume(self.sfx_volume)
+                self.sfx_bighit.set_volume(self.sfx_volume)
+
+            particle_hits = 0
+            snow_height = self.res.y - self.borderwidth - ((self.res.y - self.borderwidth*2) * self.snow_visual)
+            # Particles
             torem = []
             for i, part in enumerate(self.particles):
-                # cursorpull = v2()
-                # curdist = (mpos - part.pos).len
-                # curstrength = 200
-                # curmod = 0.5
-                # if curdist <= curstrength:
-                #     cursorpull = (part.pos - mpos).normalized * (curstrength - curdist) * curmod
-
-                # part.accel(cursorpull, self.delta)
-                
                 part.step(self.delta)
                 part.vel *= self.drag
-                if part.pos.y >= self.res.y + part.rad or part.pos.x < -part.rad:
+                if part.pos.y >= snow_height + part.rad:
                     torem = [i] + torem
+                    particle_hits += 1
             for i in torem:
                 self.particles.pop(i)
 
@@ -253,18 +285,26 @@ class Game:
                 move = v3(-rand(10, 90) * self.delta, rand(100, 200) * self.delta, 0)
                 move.x += math.sin(self.oldparts[i].y / self.res.y * 30 + self.tick/150 + self.oldparts[i].x / self.res.x * 10) / 2 * rand(0, 2)
                 self.oldparts[i] += move
-                if self.oldparts[i].y >= self.res.y + self.oldparts[i].z:
+                if self.oldparts[i].y >= snow_height + self.oldparts[i].z:
                     torem = [i] + torem
+                    particle_hits += 1
             for i in torem:
                 self.oldparts.pop(i)
+
+            # Do snow
+            if self.snow_buildup < 0: self.snow_buildup = 0
+            self.snow_buildup += self.snowing_speed*self.delta*particle_hits
+            self.snow_visual += (self.snow_buildup - self.snow_visual)*0.1
 
             # Scroll numbers
             for i, j in enumerate([self.num1, self.num2, self.num3]):
                 j.y += j.z * self.delta
 
+                # Number scrolled too far
                 if j.y >= 1:
                     j.y = -1
                     j.x = rand(0, self.max - 1)
+                    self.sfx_tick.play_random()
 
                     # Check if final
                     sm = (j.z * (j.z - 0.1)) / 2
@@ -293,6 +333,13 @@ class Game:
             else:
                 self.target_csp = 0
             self.codeshowprogress += (self.target_csp - self.codeshowprogress) * 0.15
+
+            if self.num1.z == self.num2.z == self.num3.z == 0 and\
+                self.num1.x == self.num2.x == self.num3.x == 6 and\
+                abs(self.num1.y) <= 0.02 and abs(self.num2.y) <= 0.02 and abs(self.num3.y) <= 0.02 and\
+                not self.jingled:
+                self.jingled = True
+                self.sfx_jingle.play_random()
 
             self.border_hue = (self.border_hue + 0.1*self.delta) % 1
 
@@ -356,6 +403,14 @@ class Game:
         self.pd.rect(border_color, 0, v2(self.res.x, self.res.y/2-nmargvert))
         self.pd.rect(border_color, v2(0, self.res.y/2+nmargvert), self.res)
 
+        # Rainbow effect
+        rbeffect_length = int(self.bord_hue_momentum * 10)
+        rbring_width = self.borderwidth
+        for i in range(rbeffect_length):
+            hueshift = (rbeffect_length - i)/-70
+            rb_border_color = hsv2rgb((self.border_hue + hueshift) % 1, 1, 0.05 + self.bord_hue_momentum / 9)
+            self.pd.rect(rb_border_color, rbring_width*i, self.res-rbring_width*i*2,0,rbring_width)
+
         # Borders
         self.pd.rect(255, self.res/2 - v2(nmarghor, nmargvert) + v2(-self.numspacing, 0), v2(nmarghor, nmargvert) * 2, 0, self.borderwidth)
         self.pd.rect(255, self.res/2 - v2(nmarghor, nmargvert), v2(nmarghor, nmargvert) * 2, 0, self.borderwidth)
@@ -371,6 +426,9 @@ class Game:
             self.pd.circle(230, v2(part), part.z)
             # self.pd.rect(230, v2(part), part.z*3, 1)
 
+        # Snow buildup
+        self.pd.rect(230, v2(self.borderwidth, self.res.y - self.borderwidth + 1), v2(self.res.x - self.borderwidth*2, -self.snow_visual * (self.res.y - self.borderwidth*2)))
+
         # Max number indicator
         for i in range(self.max):
             mnindpos = v2(self.borderwidth*2) + v2(self.maxslidersize + self.borderwidth, 0)*i
@@ -385,6 +443,10 @@ class Game:
             self.render_text("Введите новый вариант", self.smallfont, v2(self.borderwidth*2, self.borderwidth*2 + self.maxslidersize + 10), 255, True, "l")
             self.render_text(self.runninginput, self.smallfont, v2(self.borderwidth*2, self.borderwidth*2 + self.maxslidersize + 30), 255, True, "l")
 
+        # Volume slider
+        if mpos.y >= self.res.y-self.borderwidth*2-self.maxslidersize:
+            self.pd.rect(255, v2(self.borderwidth * 2, self.res.y - self.borderwidth * 2), v2((self.res.x - self.borderwidth * 4) * self.sfx_volume, -self.maxslidersize))
+
         # Show code
         if self.codeshowprogress >= 0.01:
             self.pd.rect(0, self.res/2, v2(self.res.x, (nmargvert + 3)*2*self.codeshowprogress), 1)
@@ -392,21 +454,32 @@ class Game:
 
             # If moving now
             if self.num1.z != 0:
+                chosenfont = self.mediumfont if len(codes[self.prevresult]) < 13 else self.medsmalfont
                 self.render_text(
-                    codes[self.result],
-                    self.mediumfont,
+                    codes[self.prevresult],
+                    chosenfont,
                     self.res*v2(1.5,0.5) - v2(self.res.x * self.codeshowprogress, 0),
                     255
                 )
             else:
+                chosenfont = self.mediumfont if len(codes[self.result]) < 13 else self.medsmalfont
                 self.render_text(
                     codes[self.result],
-                    self.mediumfont,
+                    chosenfont,
                     self.res*v2(-0.5,0.5) + v2(self.res.x * self.codeshowprogress, 0),
                     255
                 )
         
         self.pd.rect(255, 0, self.res, 0, self.borderwidth)
+
+    def push_particles(self, center, radius, force):
+        for part in self.particles:
+            push = v2()
+            dist = (v2(center) - part.pos).len
+            if dist <= radius:
+                push = (part.pos - v2(center)).normalized * (radius - dist) * force
+
+            part.accel(push, 1)
 
 
 game = Game()
