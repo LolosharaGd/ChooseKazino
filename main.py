@@ -125,8 +125,8 @@ class Game:
 
         self.snow_visual = 0
         self.snow_buildup = 0
-        self.snowing_speed = 0.00013
-        self.snow_washoff = v3(0.005, 0.03, 0.2)  # Small, medium, big
+        self.snowing_speed = 0.0001
+        self.snow_washoff = v3(0.005, 0.03, 0.14)  # Small, medium, big
 
         self.run()
 
@@ -293,8 +293,9 @@ class Game:
 
             # Do snow
             if self.snow_buildup < 0: self.snow_buildup = 0
-            self.snow_buildup += self.snowing_speed*self.delta*particle_hits
-            self.snow_visual += (self.snow_buildup - self.snow_visual)*0.1
+            if self.snow_buildup > 1: self.snow_buildup = 1
+            self.snow_buildup += self.snowing_speed*self.delta*particle_hits/(min(0.5, self.snow_buildup)*19 + 1)
+            self.snow_visual += (self.snow_buildup - self.snow_visual)*0.08
 
             # Scroll numbers
             for i, j in enumerate([self.num1, self.num2, self.num3]):
@@ -441,7 +442,7 @@ class Game:
 
         if self.inputing:
             self.render_text("Введите новый вариант", self.smallfont, v2(self.borderwidth*2, self.borderwidth*2 + self.maxslidersize + 10), 255, True, "l")
-            self.render_text(self.runninginput, self.smallfont, v2(self.borderwidth*2, self.borderwidth*2 + self.maxslidersize + 30), 255, True, "l")
+            self.render_text(self.runninginput + ("_" if (self.tick//20)%2==0 else ""), self.smallfont, v2(self.borderwidth*2, self.borderwidth*2 + self.maxslidersize + 30), 255, True, "l")
 
         # Volume slider
         if mpos.y >= self.res.y-self.borderwidth*2-self.maxslidersize:
